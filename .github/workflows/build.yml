@@ -1,0 +1,102 @@
+name: Build images
+
+on:
+  pull_request:
+    paths: [Dockerfile, images.yaml, scripts/**, .github/workflows/build.yml]
+  push:
+    branches: [main]
+    paths: [Dockerfile, images.yaml, scripts/**, .github/workflows/build.yml]
+  schedule:
+    # Weekly rebuild for Node.js patch releases and Debian security fixes.
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+      flags: ${{ steps.plan.outputs.flags }}
+      image: ${{ steps.plan.outputs.image }}
+      stamp: ${{ steps.plan.outputs.stamp }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        run: |
+          flags=""
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            flags="--subset"
+          elif [ "$GITHUB_REF" = refs/heads/main ]; then
+            publish=true
+          fi
+          groups="$(node scripts/matrix.mjs groups $flags)"
+          {
+            echo "groups=$groups"
+            echo "flags=$flags"
+            echo "publish=$publish"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}"
+            echo "stamp=$(date -u +%Y%m%d-%H%M)"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    env:
+      IMAGE: ${{ needs.plan.outputs.image }}
+      STAMP: ${{ needs.plan.outputs.stamp }}
+      FLAGS: ${{ needs.plan.outputs.flags }}
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build
+        run: |
+          node scripts/matrix.mjs bake $FLAGS --group "$GROUP" --image "$IMAGE" --stamp "$STAMP" \
+            --source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --revision "$GITHUB_SHA" > docker-bake.json
+          node scripts/matrix.mjs list $FLAGS --group "$GROUP" > images.txt
+          # Each run starts on a fresh runner, so every build pulls current packages.
+          docker buildx bake -f docker-bake.json --pull --load --provenance=false
+
+      - name: Smoke test
+        run: |
+          while read -r tag node playwright browsers; do
+            echo "::group::$tag"
+            [ "$playwright" = - ] && playwright=""
+            docker run --rm -v "$PWD/scripts/smoke-test.sh:/smoke-test.sh:ro" \
+              "$IMAGE:$tag" bash /smoke-test.sh "$node" "$playwright" $browsers < /dev/null
+            echo "::endgroup::"
+          done < images.txt
+
+      - name: Push
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo '| Image | Unpacked size |' >> "$GITHUB_STEP_SUMMARY"
+          echo '| --- | --- |' >> "$GITHUB_STEP_SUMMARY"
+          while read -r tag _; do
+            docker push "$IMAGE:$tag-$STAMP"
+            docker push "$IMAGE:$tag"
+            size="$(docker image inspect -f '{{.Size}}' "$IMAGE:$tag")"
+            echo "| \`$IMAGE:$tag\` | $((size / 1000000)) MB |" >> "$GITHUB_STEP_SUMMARY"
+          done < images.txt

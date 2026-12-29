@@ -1,0 +1,25 @@
+# Images built and published by this repository.
+# Every Node version x Playwright version x variant becomes one image,
+# plus one "<node>-base" image per Node version without browsers.
+
+# Debian release of the official node:<version>-<release>-slim base image.
+debian: trixie
+
+# pnpm version installed globally in every image.
+pnpm: '12'
+
+# Node.js major versions.
+node: ['24', '26']
+
+# Exact Playwright versions. Consumers must use the same version in their lockfile.
+playwright: ['1.61.1', '1.66.1']
+
+# Variant name -> browsers to install.
+# Supported browsers: chromium-headless-shell, chromium, firefox, webkit.
+# "chromium" installs both the full browser and the headless shell.
+variants:
+  chromium-headless: [chromium-headless-shell]
+  chromium: [chromium]
+  firefox: [firefox]
+  # webkit: [webkit]
+  # chromium-firefox: [chromium, firefox]
