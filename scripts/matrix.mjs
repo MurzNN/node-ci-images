@@ -146,7 +146,8 @@ function bake(images) {
     }
     const tags = [`${opts.image}:${img.tag}`]
     if (opts.stamp) tags.push(`${opts.image}:${img.tag}-${opts.stamp}`)
-    target[`t-${img.tag}`] = {
+    // Bake target names allow only [a-zA-Z0-9_-].
+    target[`t-${img.tag.replaceAll('.', '_')}`] = {
       context: '.',
       dockerfile: 'Dockerfile',
       platforms: ['linux/amd64'],
