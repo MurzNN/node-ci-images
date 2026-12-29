@@ -18,6 +18,12 @@ actual_node="$(node --version)"
 [[ "$actual_node" == "v${node_major}."* ]] || fail "expected Node.js ${node_major}, got ${actual_node}"
 echo "Node.js ${actual_node}, pnpm $(pnpm --version)"
 
+[ -x /kaniko/executor ] || fail "Kaniko executor is missing"
+[ -s /kaniko/ssl/certs/ca-certificates.crt ] || fail "Kaniko CA certificates are missing"
+[ -x /kaniko/kubectl ] || fail "kubectl is missing from /kaniko"
+/kaniko/executor version
+kubectl version --client
+
 if [ -z "$playwright_version" ]; then
   [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ] || fail "base image sets PLAYWRIGHT_BROWSERS_PATH"
   echo "OK"

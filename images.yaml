@@ -8,6 +8,11 @@ debian: trixie
 # pnpm version installed globally in every image.
 pnpm: '12'
 
+# Deploy tools installed in every image.
+kubectl: v1.37.0
+# Tag of ghcr.io/osscontainertools/kaniko.
+kaniko: v1.28.5-slim
+
 # Node.js major versions.
 node: ['24', '26']
 

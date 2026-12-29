@@ -52,6 +52,7 @@ The short tags move on every rebuild and follow the latest patch release of thei
 - Official `node:<version>-trixie-slim` (Debian 13), running as root
 - pnpm 12
 - `git`, `curl`, `ca-certificates`, `jq`, `procps`, `iproute2`, `openssh-client`, `unzip`, `zstd`
+- `kubectl` and the [Kaniko](https://github.com/osscontainertools/kaniko) executor
 - In browser variants: the Playwright browsers in `/ms-playwright`, with their system libraries and fonts
 
 Browser variants set two environment variables:
@@ -60,6 +61,26 @@ Browser variants set two environment variables:
 - `PLAYWRIGHT_VERSION`, the Playwright release the browsers were built for
 
 The Playwright npm package itself is not included. Install it with your project dependencies.
+
+### Building and deploying with Kaniko and kubectl
+
+Every image includes `kubectl` on `PATH` and Kaniko at `/kaniko/executor`. Their versions are pinned in [`images.yaml`](images.yaml).
+
+Kaniko unpacks the base image of your Dockerfile over the container's root filesystem. Point it at its own certificates and credentials, and call `kubectl` by its path under `/kaniko` afterwards, because Kaniko leaves that directory alone:
+
+```bash
+mkdir -p /kaniko/.docker
+# Write registry credentials to /kaniko/.docker/config.json
+
+DOCKER_CONFIG=/kaniko/.docker SSL_CERT_DIR=/kaniko/ssl/certs \
+KANIKO_PRE_CLEANUP=false KANIKO_CLEANUP=false \
+  /kaniko/executor --context="dir://$PWD" --dockerfile="$PWD/Dockerfile" \
+  --destination=registry.example.com/app:latest
+
+/kaniko/kubectl rollout restart deployment/app
+```
+
+Run Kaniko near the end of a job. Other tools in the container may stop working once it has replaced system libraries.
 
 ### Checking the Playwright version
 

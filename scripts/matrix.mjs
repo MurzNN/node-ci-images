@@ -53,6 +53,10 @@ function list(value, key, pattern) {
 function expand(config) {
   const debian = config.debian ?? 'trixie'
   const pnpm = String(config.pnpm ?? '12')
+  const kubectl = config.kubectl ?? 'v1.37.0'
+  const kaniko = config.kaniko ?? 'v1.28.5-slim'
+  if (!/^v\d+\.\d+\.\d+$/.test(kubectl)) fail(`invalid kubectl version "${kubectl}"`)
+  if (!/^v\d+\.\d+\.\d+(-[a-z0-9.-]+)?$/.test(kaniko)) fail(`invalid kaniko tag "${kaniko}"`)
   const nodes = list(config.node, 'node', /^\d+$/)
   const variants = Object.entries(config.variants ?? {}).map(([name, browsers]) => {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(name) || name === 'base')
@@ -67,7 +71,7 @@ function expand(config) {
     ? list(config.playwright, 'playwright', /^\d+\.\d+\.\d+$/)
     : []
 
-  const common = { debian, pnpm }
+  const common = { debian, pnpm, kubectl, kaniko }
   const images = []
   for (const node of nodes) {
     // The base image rides along with the first Playwright group to share layers.
@@ -127,6 +131,8 @@ function bake(images) {
       NODE_MAJOR: img.node,
       DEBIAN_RELEASE: img.debian,
       PNPM_VERSION: img.pnpm,
+      KUBECTL_VERSION: img.kubectl,
+      KANIKO_TAG: img.kaniko,
       IMAGE_STAGE: 'base',
     }
     const labels = {
